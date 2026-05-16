@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "drawhand"
+version = "0.1.0"
+description = "TCG/CCG draw probability calculator — hypergeometric odds and Monte Carlo simulation at your terminal"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [
+    {name = "Nova", email = "novaoc@users.noreply.github.com"},
+]
+requires-python = ">=3.10"
+keywords = ["tcg", "ccg", "pokemon", "mtg", "yugioh", "probability", "hypergeometric", "cli"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Games/Entertainment",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+[project.urls]
+Homepage = "https://github.com/novaoc/drawhand"
+Repository = "https://github.com/novaoc/drawhand"
+
+[project.scripts]
+drawhand = "drawhand.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["drawhand*"]
