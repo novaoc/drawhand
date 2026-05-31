@@ -182,6 +182,7 @@ def monte_carlo_by_turn(
     max_turns: int = 5,
     cards_per_turn: int = 1,
     trials: int = 50_000,
+    _deck_size_override: int | None = None,
 ) -> dict[int, float]:
     """Probability of having drawn at least one copy of target_card by each turn.
 
@@ -197,6 +198,17 @@ def monte_carlo_by_turn(
         dict mapping turn_number -> probability.
     """
     deck = Deck(card_counts)
+    deck_size = _deck_size_override or deck.size
+    total_draws_needed = hand_size + max_turns * cards_per_turn
+    if total_draws_needed > deck_size:
+        import warnings
+        warnings.warn(
+            f"Drawing {total_draws_needed} cards from a {deck_size}-card deck. "
+            f"Deck will reshuffle mid-simulation — results beyond turn "
+            f"{(deck_size - hand_size) // cards_per_turn} are unreliable.",
+            stacklevel=2,
+        )
+
     results: dict[int, float] = {}
     hits: dict[int, int] = {t: 0 for t in range(1, max_turns + 1)}
 

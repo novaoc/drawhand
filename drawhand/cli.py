@@ -76,6 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     sim.add_argument("-t", "--trials", type=int, default=100_000, help="Simulation trials (default: 100000)")
     sim.add_argument("--card", type=str, help="Specific card to track (omit to track all)")
     sim.add_argument("--json", action="store_true", help="Output as JSON")
+    sim.add_argument("--seed", type=int, help="Random seed for reproducibility")
 
     # === turns ===
     turns = sub.add_parser("turns", help="Turn-by-turn probability")
@@ -86,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     turns.add_argument("-c", "--cards-per-turn", type=int, default=1, help="Cards drawn per turn (default: 1)")
     turns.add_argument("-t", "--trials", type=int, default=50_000, help="Simulation trials (default: 50000)")
     turns.add_argument("--json", action="store_true", help="Output as JSON")
+    turns.add_argument("--seed", type=int, help="Random seed for reproducibility")
 
     # === games ===
     sub.add_parser("games", help="List available game presets")
@@ -95,6 +97,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 def cmd_odds(args: argparse.Namespace) -> int:
     """Handle the 'odds' subcommand."""
+    if args.deck <= 0:
+        print("Error: deck size must be positive", file=sys.stderr)
+        return 1
+    if args.copies < 0:
+        print("Error: copies cannot be negative", file=sys.stderr)
+        return 1
+    if args.draws < 0:
+        print("Error: draws cannot be negative", file=sys.stderr)
+        return 1
+    if args.copies > args.deck:
+        print("Error: copies cannot exceed deck size", file=sys.stderr)
+        return 1
+
     if args.exact:
         prob = p_exact(args.deck, args.copies, args.draws, args.target)
     elif args.at_most:
@@ -210,6 +225,10 @@ def cmd_hand(args: argparse.Namespace) -> int:
 
 def cmd_simulate(args: argparse.Namespace) -> int:
     """Handle the 'simulate' subcommand."""
+    import random as _random
+    if hasattr(args, 'seed') and args.seed is not None:
+        _random.seed(args.seed)
+
     try:
         with open(args.decklist) as f:
             card_counts = parse_decklist(f.read())
@@ -262,6 +281,10 @@ def cmd_simulate(args: argparse.Namespace) -> int:
 
 def cmd_turns(args: argparse.Namespace) -> int:
     """Handle the 'turns' subcommand."""
+    import random as _random
+    if hasattr(args, 'seed') and args.seed is not None:
+        _random.seed(args.seed)
+
     try:
         with open(args.decklist) as f:
             card_counts = parse_decklist(f.read())
@@ -289,6 +312,7 @@ def cmd_turns(args: argparse.Namespace) -> int:
         max_turns=args.max_turns,
         cards_per_turn=args.cards_per_turn,
         trials=args.trials,
+        _deck_size_override=total,
     )
 
     if args.json:
