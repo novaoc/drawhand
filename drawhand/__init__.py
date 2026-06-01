@@ -5,7 +5,7 @@ Calculate the odds of drawing specific cards from your deck,
 with support for hypergeometric analysis and Monte Carlo simulation.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 # Re-export core API
 from drawhand.core import (
@@ -16,6 +16,8 @@ from drawhand.core import (
     Deck,
     monte_carlo_hand,
     monte_carlo_by_turn,
+    monte_carlo_multi,
+    monte_carlo_with_mulligans,
     expected_value,
     std_dev,
 )
@@ -30,6 +32,8 @@ __all__ = [
     "Deck",
     "monte_carlo_hand",
     "monte_carlo_by_turn",
+    "monte_carlo_multi",
+    "monte_carlo_with_mulligans",
     "expected_value",
     "std_dev",
     "parse_decklist",

@@ -27,6 +27,8 @@ $ drawhand hand -d 60 -c 4
 - **Hypergeometric calculations** — exact analytical probabilities (P(exactly k), P(at least k), P(at most k))
 - **Opening hand analysis** — full probability distribution for your opening hand
 - **Monte Carlo simulation** — simulate thousands of opening hands for complex deck analysis
+- **Multi-card tracking** — OR probability: chance of drawing Card A OR Card B in opening hand
+- **Mulligan simulation** — Pokemon-style mulligans: auto-redraw when no Basic Pokemon in hand
 - **Turn-by-turn tracking** — cumulative probability of seeing a card by each turn
 - **Decklist parsing** — read real decklist files in plain text format
 - **Game presets** — built-in configurations for MTG, Pokémon, Yu-Gi-Oh!, Hearthstone, LoR
@@ -86,6 +88,15 @@ drawhand simulate my-deck.txt
 
 # Track a specific card with fewer trials for quick feedback
 drawhand simulate my-deck.txt --card "Nest Ball" -t 10000
+
+# Multi-card OR probability — "what's my chance of drawing at least one search card?"
+drawhand simulate my-deck.txt --cards "Nest Ball" "Ultra Ball" "Quick Ball"
+
+# Pokemon mulligan simulation — auto-redraw when no Basic Pokemon in hand
+drawhand simulate my-deck.txt --mulligan --basics "Pidgey" "Pidgeotto" "Pidgeot ex"
+
+# Mulligan + track a specific card's probability after mulligans resolve
+drawhand simulate my-deck.txt --mulligan --basics "Pidgey" "Pidgeotto" "Pidgeot ex" --card "Rare Candy"
 ```
 
 ### Turn-by-turn probabilities

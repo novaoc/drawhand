@@ -1,5 +1,7 @@
 """Probability engine — hypergeometric distribution and Monte Carlo simulation."""
 
+from __future__ import annotations
+
 import math
 import random
 from collections import Counter
@@ -228,6 +230,119 @@ def monte_carlo_by_turn(
                     hits[turn] += 1
 
     return {t: hits[t] / trials for t in range(1, max_turns + 1)}
+
+
+def monte_carlo_multi(
+    card_counts: dict[str, int],
+    target_cards: list[str],
+    hand_size: int = 7,
+    trials: int = 100_000,
+) -> dict[str, float]:
+    """Monte Carlo simulation for drawing ANY of multiple target cards.
+
+    Calculates P(at least one of Card A OR Card B OR ...) in opening hand.
+
+    Args:
+        card_counts: Deck composition (card_name -> count).
+        target_cards: List of card names to track (OR logic).
+        hand_size: Number of cards drawn.
+        trials: Number of simulations to run.
+
+    Returns:
+        dict with 'any' (P(at least one target)), per-card probabilities,
+        and metadata.
+    """
+    deck = Deck(card_counts)
+    target_set = set(target_cards)
+    card_hits = Counter()
+    any_hits = 0
+
+    for _ in range(trials):
+        deck.shuffle()
+        hand = deck.draw(hand_size)
+        hand_set = set(hand)
+        found_any = False
+        for card in target_cards:
+            if card in hand_set:
+                card_hits[card] += 1
+                found_any = True
+        if found_any:
+            any_hits += 1
+
+    results: dict[str, float] = {
+        "any": any_hits / trials,
+    }
+    for card in target_cards:
+        results[card] = card_hits[card] / trials
+    results["hand_size"] = float(hand_size)
+    results["trials"] = float(trials)
+    return results
+
+
+def monte_carlo_with_mulligans(
+    card_counts: dict[str, int],
+    basic_cards: list[str],
+    target_card: str | None = None,
+    hand_size: int = 7,
+    max_mulligans: int = 3,
+    trials: int = 100_000,
+) -> dict[str, float]:
+    """Monte Carlo simulation with Pokemon-style mulligan rules.
+
+    Mulligan occurs when the opening hand contains no Basic Pokemon.
+    The player draws a new hand (same size) and the opponent draws +1 card.
+    We track: mulligan rate, avg mulligans per game, and target card probability
+    AFTER mulligans are resolved.
+
+    Args:
+        card_counts: Deck composition (card_name -> count).
+        basic_cards: List of card names that count as "Basic" Pokemon.
+        target_card: Optional specific card to track probability for.
+        hand_size: Number of cards drawn.
+        max_mulligans: Stop mulliganing after this many attempts (safety valve).
+        trials: Number of simulations.
+
+    Returns:
+        dict with mulligan stats and target card probability.
+    """
+    deck = Deck(card_counts)
+    basic_set = set(basic_cards)
+    mulligan_counts: Counter = Counter()  # how many mulligans per game
+    target_hits = 0
+    total_mulligans = 0
+
+    for _ in range(trials):
+        num_mulligans = 0
+        hand_set: set[str] = set()
+        for attempt in range(max_mulligans + 1):
+            deck.shuffle()
+            hand = deck.draw(hand_size)
+            hand_set = set(hand)
+            has_basic = bool(hand_set & basic_set)
+            if has_basic or attempt >= max_mulligans:
+                break
+            num_mulligans += 1
+
+        mulligan_counts[num_mulligans] += 1
+        total_mulligans += num_mulligans
+
+        if target_card and target_card in hand_set:
+            target_hits += 1
+
+    games_with_mulligan = sum(v for k, v in mulligan_counts.items() if k > 0)
+
+    results: dict[str, float] = {
+        "mulligan_rate": games_with_mulligan / trials,
+        "avg_mulligans": total_mulligans / trials,
+        "trials": float(trials),
+    }
+    for n in sorted(mulligan_counts.keys()):
+        results[f"mulligan_{n}"] = mulligan_counts[n] / trials
+
+    if target_card:
+        results["target_card"] = target_hits / trials
+
+    return results
 
 
 def expected_value(

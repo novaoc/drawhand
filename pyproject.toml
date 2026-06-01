@@ -4,7 +4,7 @@ build-backend = "setuptools.backends._legacy:_Backend"
 
 [project]
 name = "drawhand"
-version = "0.1.0"
+version = "0.2.0"
 description = "TCG/CCG draw probability calculator — hypergeometric odds and Monte Carlo simulation at your terminal"
 readme = "README.md"
 license = {text = "MIT"}

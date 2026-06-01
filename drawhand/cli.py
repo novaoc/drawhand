@@ -13,6 +13,8 @@ from drawhand.core import (
     opening_hand_probs,
     monte_carlo_hand,
     monte_carlo_by_turn,
+    monte_carlo_multi,
+    monte_carlo_with_mulligans,
     expected_value,
     std_dev,
 )
@@ -75,6 +77,10 @@ def build_parser() -> argparse.ArgumentParser:
     sim.add_argument("-n", "--hand-size", type=int, default=7, help="Hand size (default: 7)")
     sim.add_argument("-t", "--trials", type=int, default=100_000, help="Simulation trials (default: 100000)")
     sim.add_argument("--card", type=str, help="Specific card to track (omit to track all)")
+    sim.add_argument("--cards", nargs="+", metavar="CARD", help="Track multiple cards — P(any of them)")
+    sim.add_argument("--mulligan", action="store_true", help="Simulate Pokemon-style mulligans (no Basic = redraw)")
+    sim.add_argument("--basics", nargs="+", metavar="CARD", help="Cards that count as Basic Pokemon (for --mulligan)")
+    sim.add_argument("--max-mulligans", type=int, default=3, help="Max mulligan attempts (default: 3)")
     sim.add_argument("--json", action="store_true", help="Output as JSON")
     sim.add_argument("--seed", type=int, help="Random seed for reproducibility")
 
@@ -241,10 +247,123 @@ def cmd_simulate(args: argparse.Namespace) -> int:
         return 1
 
     total = sum(card_counts.values())
+
+    # Validate card names early
     if args.card and args.card not in card_counts:
         print(f"Error: '{args.card}' not found in decklist", file=sys.stderr)
         return 1
+    if args.cards:
+        for c in args.cards:
+            if c not in card_counts:
+                print(f"Error: '{c}' not found in decklist", file=sys.stderr)
+                return 1
 
+    # === Multi-card OR simulation ===
+    if args.cards:
+        print(f"  Simulating {args.trials:,} opening hands...", file=sys.stderr)
+
+        results = monte_carlo_multi(
+            card_counts,
+            target_cards=args.cards,
+            hand_size=args.hand_size,
+            trials=args.trials,
+        )
+
+        if args.json:
+            print(json.dumps({
+                "mode": "multi",
+                "trials": args.trials,
+                "hand_size": args.hand_size,
+                "total_cards": total,
+                "target_cards": args.cards,
+                "p_any": round(results["any"], 6),
+                "per_card": {c: round(results[c], 6) for c in args.cards},
+            }, indent=2))
+            return 0
+
+        print(f"\n  🎲 Multi-Card Monte Carlo ({args.trials:,} trials)")
+        print(f"  Deck: {total} cards  |  Hand: {args.hand_size}")
+        print(f"  Tracking: {' OR '.join(args.cards)}")
+        print()
+
+        rows = []
+        for card in args.cards:
+            rows.append((card, card_counts[card], fmt_prob(results[card])))
+        rows.append(("── ANY OF ABOVE ──", "—", fmt_prob(results["any"])))
+        print(summary_table(rows, ["Card", "Copies", "P(at least 1)"]))
+        return 0
+
+    # === Mulligan simulation ===
+    if args.mulligan:
+        if not args.basics:
+            # Auto-detect: any card with "Basic" in section header, or
+            # user must specify --basics
+            print("Error: --basics is required with --mulligan (list your Basic Pokemon)", file=sys.stderr)
+            print("  Example: --mulligan --basics \"Pidgey\" \"Pidgeotto\" \"Pidgeot ex\"", file=sys.stderr)
+            return 1
+
+        for b in args.basics:
+            if b not in card_counts:
+                print(f"Error: '{b}' not found in decklist", file=sys.stderr)
+                return 1
+
+        print(f"  Simulating {args.trials:,} games with mulligans...", file=sys.stderr)
+
+        results = monte_carlo_with_mulligans(
+            card_counts,
+            basic_cards=args.basics,
+            target_card=args.card,
+            hand_size=args.hand_size,
+            max_mulligans=args.max_mulligans,
+            trials=args.trials,
+        )
+
+        if args.json:
+            data = {
+                "mode": "mulligan",
+                "trials": args.trials,
+                "hand_size": args.hand_size,
+                "total_cards": total,
+                "basics": args.basics,
+                "mulligan_rate": round(results["mulligan_rate"], 6),
+                "avg_mulligans": round(results["avg_mulligans"], 4),
+            }
+            for k, v in results.items():
+                if k.startswith("mulligan_") and k != "mulligan_rate" and k != "avg_mulligans":
+                    data[k] = round(v, 6)
+            if args.card:
+                data["target_card"] = args.card
+                data["p_target_after_mulligans"] = round(results["target_card"], 6)
+            print(json.dumps(data, indent=2))
+            return 0
+
+        basic_total = sum(card_counts[b] for b in args.basics)
+        print(f"\n  🔄 Mulligan Simulation ({args.trials:,} trials)")
+        print(f"  Deck: {total} cards  |  Hand: {args.hand_size}")
+        print(f"  Basic Pokemon: {', '.join(args.basics)} ({basic_total} total copies)")
+        print()
+
+        mull_rate = results["mulligan_rate"]
+        print(f"  Mulligan rate: {fmt_prob(mull_rate)}")
+        print(f"  Avg mulligans per game: {results['avg_mulligans']:.2f}")
+        print()
+
+        # Breakdown
+        rows = []
+        for k in sorted(results.keys()):
+            if k.startswith("mulligan_") and k not in ("mulligan_rate", "avg_mulligans"):
+                n = int(k.split("_")[1])
+                label = f"{n} mulligans" if n != 0 else "No mulligan"
+                rows.append((label, fmt_prob(results[k])))
+        print(summary_table(rows, ["Scenario", "Frequency"]))
+
+        if args.card:
+            print()
+            print(f"  P({args.card}) after mulligans: {fmt_prob(results['target_card'])}")
+
+        return 0
+
+    # === Standard single-card / all-cards simulation ===
     print(f"  Simulating {args.trials:,} opening hands...", file=sys.stderr)
 
     results = monte_carlo_hand(
