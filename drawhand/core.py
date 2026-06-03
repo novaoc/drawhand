@@ -345,6 +345,76 @@ def monte_carlo_with_mulligans(
     return results
 
 
+def monte_carlo_keep(
+    card_counts: dict[str, int],
+    keep_cards: list[str] | None = None,
+    hand_size: int = 7,
+    trials: int = 100_000,
+    min_keep: int = 1,
+    max_keep: int | None = None,
+) -> dict[str, float]:
+    """Monte Carlo simulation for keep/mulligan decision analysis.
+
+    Evaluates how often an opening hand meets keep criteria and
+    how many mulligans are typically needed.
+
+    For Pokemon: keep_cards = Basic Pokemon, min_keep=1 (need at least 1 Basic).
+    For MTG: keep_cards = lands, min_keep=2, max_keep=5 (typical keep range).
+
+    Args:
+        card_counts: Deck composition (card_name -> count).
+        keep_cards: Cards that must be present for a keepable hand.
+            If None, every hand is keepable (pure mulligan frequency).
+        hand_size: Number of cards drawn.
+        trials: Number of simulations.
+        min_keep: Minimum copies of keep_cards needed in hand.
+        max_keep: Maximum copies (None = no limit).
+
+    Returns:
+        dict with keep_rate, avg_mulligans, mulligan distribution, and trials.
+    """
+    deck = Deck(card_counts)
+    keep_set = set(keep_cards) if keep_cards else set()
+
+    def is_keepable(hand: list[str]) -> bool:
+        if not keep_set:
+            return True
+        count = sum(1 for c in hand if c in keep_set)
+        if count < min_keep:
+            return False
+        if max_keep is not None and count > max_keep:
+            return False
+        return True
+
+    mulligan_counts: Counter = Counter()
+    total_mulligans = 0
+    max_attempts = 5  # Safety valve
+
+    for _ in range(trials):
+        num_mulligans = 0
+        for attempt in range(max_attempts + 1):
+            deck.shuffle()
+            hand = deck.draw(hand_size)
+            if is_keepable(hand) or attempt >= max_attempts:
+                break
+            num_mulligans += 1
+
+        mulligan_counts[num_mulligans] += 1
+        total_mulligans += num_mulligans
+
+    games_with_mulligan = sum(v for k, v in mulligan_counts.items() if k > 0)
+
+    results: dict[str, float] = {
+        "keep_rate": mulligan_counts[0] / trials,
+        "avg_mulligans": total_mulligans / trials,
+        "trials": float(trials),
+    }
+    for n in sorted(mulligan_counts.keys()):
+        results[f"mulligan_{n}"] = mulligan_counts[n] / trials
+
+    return results
+
+
 def expected_value(
     deck_size: int,
     copies: int,

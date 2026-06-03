@@ -29,8 +29,9 @@ $ drawhand hand -d 60 -c 4
 - **Monte Carlo simulation** — simulate thousands of opening hands for complex deck analysis
 - **Multi-card tracking** — OR probability: chance of drawing Card A OR Card B in opening hand
 - **Mulligan simulation** — Pokemon-style mulligans: auto-redraw when no Basic Pokemon in hand
+- **Keep/mulligan analysis** — Monte Carlo analysis of keepable hands with game-specific heuristics
 - **Turn-by-turn tracking** — cumulative probability of seeing a card by each turn
-- **Decklist parsing** — read real decklist files in plain text format
+- **Decklist parsing** — read real decklist files in plain text format with section-aware parsing
 - **Game presets** — built-in configurations for MTG, Pokémon, Yu-Gi-Oh!, Hearthstone, LoR
 - **JSON output** — machine-readable output for scripts and pipelines
 - **Zero dependencies** — pure Python, uses only stdlib. `pip install` and go.
@@ -92,11 +93,36 @@ drawhand simulate my-deck.txt --card "Nest Ball" -t 10000
 # Multi-card OR probability — "what's my chance of drawing at least one search card?"
 drawhand simulate my-deck.txt --cards "Nest Ball" "Ultra Ball" "Quick Ball"
 
-# Pokemon mulligan simulation — auto-redraw when no Basic Pokemon in hand
+# Pokemon mulligan simulation — auto-detect Basics from decklist sections
+drawhand simulate my-deck.txt --mulligan --game pokemon
+
+# Pokemon mulligan with explicit basics
 drawhand simulate my-deck.txt --mulligan --basics "Pidgey" "Pidgeotto" "Pidgeot ex"
 
 # Mulligan + track a specific card's probability after mulligans resolve
-drawhand simulate my-deck.txt --mulligan --basics "Pidgey" "Pidgeotto" "Pidgeot ex" --card "Rare Candy"
+drawhand simulate my-deck.txt --mulligan --game pokemon --card "Rare Candy"
+```
+
+### Keep/mulligan decision analysis
+
+```bash
+# Pokemon — auto-detect Basic Pokemon from decklist sections
+drawhand keep my-pokemon-deck.txt -g pokemon
+
+# Pokemon with explicit basics
+drawhand keep my-deck.txt -g pokemon --basics "Pidgey" "Pidgeotto" "Pidgeot ex"
+
+# MTG — auto-detect lands from decklist sections
+drawhand keep my-mtg-deck.txt -g mtg
+
+# MTG with custom keep range (3-4 lands)
+drawhand keep my-mtg-deck.txt -g mtg --min-lands 3 --max-lands 4
+
+# MTG with explicit land list
+drawhand keep my-deck.txt -g mtg --lands "Island" "Plains" "Hallowed Fountain"
+
+# JSON output
+drawhand keep my-deck.txt -g pokemon --json
 ```
 
 ### Turn-by-turn probabilities
@@ -104,6 +130,9 @@ drawhand simulate my-deck.txt --mulligan --basics "Pidgey" "Pidgeotto" "Pidgeot 
 ```bash
 # Probability of drawing a card by each turn
 drawhand turns my-deck.txt --card "Rare Candy" --max-turns 5
+
+# With game preset for default hand size and cards/turn
+drawhand turns my-deck.txt --card "Rare Candy" --game pokemon
 ```
 
 ### Game presets
@@ -128,6 +157,31 @@ drawhand games
 1 Super Rod
 5 Grass Energy
 ```
+
+### Section headers
+
+Add section headers to enable auto-detection of card types (Basic Pokemon, lands, etc.):
+
+```
+Pokemon (12):
+4 Pidgeot ex
+4 Pidgeotto
+4 Pidgey
+
+Trainers (18):
+3 Rare Candy
+4 Arven
+4 Nest Ball
+4 Ultra Ball
+2 Boss's Orders
+1 Super Rod
+
+Energy (7):
+5 Grass Energy
+2 Double Turbo Energy
+```
+
+With section headers, `drawhand keep` and `drawhand simulate --mulligan --game pokemon` can auto-detect Basic Pokemon without `--basics`. For MTG, sections like `Lands:` enable auto-detection of land cards.
 
 Comments (`#`) and section headers are skipped automatically. Set codes (`(SCR)`, collector numbers `123/162`) are stripped.
 

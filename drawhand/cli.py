@@ -15,10 +15,11 @@ from drawhand.core import (
     monte_carlo_by_turn,
     monte_carlo_multi,
     monte_carlo_with_mulligans,
+    monte_carlo_keep,
     expected_value,
     std_dev,
 )
-from drawhand.deck import parse_decklist, format_as_table
+from drawhand.deck import parse_decklist, parse_decklist_sections, format_as_table, MTG_BASIC_LANDS
 from drawhand.display import (
     fmt_prob,
     opening_hand_summary,
@@ -39,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
                "  drawhand hand -d 60 -c 4                # Quick opening hand calc\n"
                "  drawhand simulate deck.txt -t 10000     # Monte Carlo simulation\n"
                "  drawhand turns deck.txt --max-turns 5    # By-turn probabilities\n"
+               "  drawhand keep deck.txt -g pokemon       # Keep/mulligan decision analysis\n"
                "  drawhand games                           # List game presets",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -81,6 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
     sim.add_argument("--mulligan", action="store_true", help="Simulate Pokemon-style mulligans (no Basic = redraw)")
     sim.add_argument("--basics", nargs="+", metavar="CARD", help="Cards that count as Basic Pokemon (for --mulligan)")
     sim.add_argument("--max-mulligans", type=int, default=3, help="Max mulligan attempts (default: 3)")
+    sim.add_argument("-g", "--game", type=str, help=f"Game preset: {', '.join(PRESETS.keys())} (auto-detects basics for Pokemon)")
     sim.add_argument("--json", action="store_true", help="Output as JSON")
     sim.add_argument("--seed", type=int, help="Random seed for reproducibility")
 
@@ -92,8 +95,25 @@ def build_parser() -> argparse.ArgumentParser:
     turns.add_argument("-m", "--max-turns", type=int, default=5, help="Max turns (default: 5)")
     turns.add_argument("-c", "--cards-per-turn", type=int, default=1, help="Cards drawn per turn (default: 1)")
     turns.add_argument("-t", "--trials", type=int, default=50_000, help="Simulation trials (default: 50000)")
+    turns.add_argument("-g", "--game", type=str, help=f"Game preset: {', '.join(PRESETS.keys())} (sets hand size and cards/turn defaults)")
     turns.add_argument("--json", action="store_true", help="Output as JSON")
     turns.add_argument("--seed", type=int, help="Random seed for reproducibility")
+
+    # === keep ===
+    keep = sub.add_parser("keep", help="Keep/mulligan decision analysis")
+    keep.add_argument("decklist", type=str, help="Path to decklist file")
+    keep.add_argument("-g", "--game", type=str, default="pokemon",
+                      help=f"Game preset: {', '.join(PRESETS.keys())} (default: pokemon)")
+    keep.add_argument("-n", "--hand-size", type=int, help="Hand size (overrides game preset)")
+    keep.add_argument("-t", "--trials", type=int, default=100_000, help="Simulation trials (default: 100000)")
+    keep.add_argument("--basics", nargs="+", metavar="CARD",
+                      help="Cards that count as Basic Pokemon (auto-detected from decklist sections if omitted)")
+    keep.add_argument("--lands", nargs="+", metavar="CARD",
+                      help="Cards that count as lands for MTG (auto-detects basic lands if omitted)")
+    keep.add_argument("--min-lands", type=int, default=2, help="Minimum lands to keep (MTG, default: 2)")
+    keep.add_argument("--max-lands", type=int, default=5, help="Maximum lands to keep (MTG, default: 5)")
+    keep.add_argument("--json", action="store_true", help="Output as JSON")
+    keep.add_argument("--seed", type=int, help="Random seed for reproducibility")
 
     # === games ===
     sub.add_parser("games", help="List available game presets")
@@ -295,14 +315,20 @@ def cmd_simulate(args: argparse.Namespace) -> int:
 
     # === Mulligan simulation ===
     if args.mulligan:
-        if not args.basics:
-            # Auto-detect: any card with "Basic" in section header, or
-            # user must specify --basics
-            print("Error: --basics is required with --mulligan (list your Basic Pokemon)", file=sys.stderr)
+        # Auto-detect basics from decklist sections when --game pokemon
+        basics = args.basics
+        if not basics and hasattr(args, 'game') and args.game and args.game.lower() == "pokemon":
+            sections = parse_decklist_sections(open(args.decklist).read())
+            if "pokemon" in sections:
+                basics = list(set(sections["pokemon"]))
+
+        if not basics:
+            print("Error: --basics is required with --mulligan (or use --game pokemon for auto-detect)", file=sys.stderr)
             print("  Example: --mulligan --basics \"Pidgey\" \"Pidgeotto\" \"Pidgeot ex\"", file=sys.stderr)
+            print("  Or:      --mulligan --game pokemon", file=sys.stderr)
             return 1
 
-        for b in args.basics:
+        for b in basics:
             if b not in card_counts:
                 print(f"Error: '{b}' not found in decklist", file=sys.stderr)
                 return 1
@@ -311,7 +337,7 @@ def cmd_simulate(args: argparse.Namespace) -> int:
 
         results = monte_carlo_with_mulligans(
             card_counts,
-            basic_cards=args.basics,
+            basic_cards=basics,
             target_card=args.card,
             hand_size=args.hand_size,
             max_mulligans=args.max_mulligans,
@@ -324,7 +350,7 @@ def cmd_simulate(args: argparse.Namespace) -> int:
                 "trials": args.trials,
                 "hand_size": args.hand_size,
                 "total_cards": total,
-                "basics": args.basics,
+                "basics": basics,
                 "mulligan_rate": round(results["mulligan_rate"], 6),
                 "avg_mulligans": round(results["avg_mulligans"], 4),
             }
@@ -337,10 +363,10 @@ def cmd_simulate(args: argparse.Namespace) -> int:
             print(json.dumps(data, indent=2))
             return 0
 
-        basic_total = sum(card_counts[b] for b in args.basics)
+        basic_total = sum(card_counts[b] for b in basics)
         print(f"\n  🔄 Mulligan Simulation ({args.trials:,} trials)")
         print(f"  Deck: {total} cards  |  Hand: {args.hand_size}")
-        print(f"  Basic Pokemon: {', '.join(args.basics)} ({basic_total} total copies)")
+        print(f"  Basic Pokemon: {', '.join(basics)} ({basic_total} total copies)")
         print()
 
         mull_rate = results["mulligan_rate"]
@@ -404,6 +430,14 @@ def cmd_turns(args: argparse.Namespace) -> int:
     if hasattr(args, 'seed') and args.seed is not None:
         _random.seed(args.seed)
 
+    # Apply game preset defaults
+    preset = get_preset(args.game) if hasattr(args, 'game') and args.game else None
+    if preset:
+        if args.hand_size == 7:  # Only override if using default
+            args.hand_size = preset.default_hand_size
+        if args.cards_per_turn == 1 and preset.cards_per_turn != 1:
+            args.cards_per_turn = preset.cards_per_turn
+
     try:
         with open(args.decklist) as f:
             card_counts = parse_decklist(f.read())
@@ -454,6 +488,143 @@ def cmd_turns(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_keep(args: argparse.Namespace) -> int:
+    """Handle the 'keep' subcommand — keep/mulligan decision analysis."""
+    import random as _random
+    if hasattr(args, 'seed') and args.seed is not None:
+        _random.seed(args.seed)
+
+    game = args.game.lower() if args.game else "pokemon"
+
+    try:
+        with open(args.decklist) as f:
+            text = f.read()
+            card_counts = parse_decklist(text)
+    except FileNotFoundError:
+        print(f"Error: file not found: {args.decklist}", file=sys.stderr)
+        return 1
+
+    if not card_counts:
+        print("Error: empty decklist or unable to parse", file=sys.stderr)
+        return 1
+
+    total = sum(card_counts.values())
+    preset = get_preset(game)
+    hand_size = args.hand_size or (preset.default_hand_size if preset else 7)
+
+    keep_cards: list[str] | None = None
+    min_keep = 1
+    max_keep: int | None = None
+    label = ""
+
+    if game == "pokemon":
+        basics = args.basics
+        if not basics:
+            sections = parse_decklist_sections(text)
+            if "pokemon" in sections:
+                basics = list(set(sections["pokemon"]))
+        if not basics:
+            print("Error: could not auto-detect Basic Pokemon from decklist.", file=sys.stderr)
+            print("  Add section headers like 'Pokemon:' to your decklist,", file=sys.stderr)
+            print("  or specify --basics manually.", file=sys.stderr)
+            return 1
+
+        for b in basics:
+            if b not in card_counts:
+                print(f"Error: '{b}' not found in decklist", file=sys.stderr)
+                return 1
+
+        keep_cards = basics
+        basic_total = sum(card_counts[b] for b in basics)
+        label = f"  Keep criteria: at least 1 Basic Pokemon in hand"
+        detail = f"  Basic Pokemon: {', '.join(basics)} ({basic_total} total copies)"
+
+    elif game == "mtg":
+        lands = args.lands
+        if not lands:
+            sections = parse_decklist_sections(text)
+            if "lands" in sections:
+                lands = list(set(sections["lands"]))
+            if not lands:
+                # Auto-detect basic lands from the full deck
+                lands = [name for name in card_counts if name in MTG_BASIC_LANDS]
+
+        if not lands:
+            print("Error: could not auto-detect lands from decklist.", file=sys.stderr)
+            print("  Add section headers like 'Lands:' to your decklist,", file=sys.stderr)
+            print("  or specify --lands manually.", file=sys.stderr)
+            return 1
+
+        for land in lands:
+            if land not in card_counts:
+                print(f"Error: '{land}' not found in decklist", file=sys.stderr)
+                return 1
+
+        keep_cards = lands
+        min_keep = args.min_lands
+        max_keep = args.max_lands
+        land_total = sum(card_counts[l] for l in lands)
+        label = f"  Keep criteria: {min_keep}-{max_keep} lands in opening hand"
+        detail = f"  Lands: {', '.join(lands)} ({land_total} total copies)"
+
+    else:
+        print(f"Error: keep analysis not yet supported for '{game}'.", file=sys.stderr)
+        print("  Supported games: pokemon, mtg", file=sys.stderr)
+        return 1
+
+    print(f"  Simulating {args.trials:,} opening hands...", file=sys.stderr)
+
+    results = monte_carlo_keep(
+        card_counts,
+        keep_cards=keep_cards,
+        hand_size=hand_size,
+        trials=args.trials,
+        min_keep=min_keep,
+        max_keep=max_keep,
+    )
+
+    if args.json:
+        data = {
+            "game": game,
+            "trials": args.trials,
+            "hand_size": hand_size,
+            "total_cards": total,
+            "keep_cards": keep_cards,
+            "min_keep": min_keep,
+            "max_keep": max_keep,
+            "keep_rate": round(results["keep_rate"], 6),
+            "avg_mulligans": round(results["avg_mulligans"], 4),
+        }
+        for k, v in results.items():
+            if k.startswith("mulligan_") and k not in ("mulligan_rate", "avg_mulligans"):
+                data[k] = round(v, 6)
+        print(json.dumps(data, indent=2))
+        return 0
+
+    game_name = preset.name if preset else game.title()
+    print(f"\n  🎯 Keep/Mulligan Analysis ({args.trials:,} trials)")
+    print(f"  Game: {game_name}  |  Deck: {total} cards  |  Hand: {hand_size}")
+    print(detail)
+    print(label)
+    print()
+
+    keep_rate = results["keep_rate"]
+    print(f"  Keep rate (first draw): {fmt_prob(keep_rate)}")
+    print(f"  Avg mulligans per game: {results['avg_mulligans']:.2f}")
+    print()
+
+    # Breakdown
+    rows = []
+    for k in sorted(results.keys()):
+        if k.startswith("mulligan_") and k not in ("mulligan_rate", "avg_mulligans"):
+            n = int(k.split("_")[1])
+            label_str = f"{n} mulligan{'s' if n != 1 else ''}" if n != 0 else "No mulligan (keep)"
+            rows.append((label_str, fmt_prob(results[k])))
+    print(summary_table(rows, ["Scenario", "Frequency"]))
+
+    return 0
+
+
 def cmd_games(args: argparse.Namespace) -> int:
     """Handle the 'games' subcommand."""
     presets = list_presets()
@@ -475,6 +646,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "hand": cmd_hand,
         "simulate": cmd_simulate,
         "turns": cmd_turns,
+        "keep": cmd_keep,
         "games": cmd_games,
     }
 
